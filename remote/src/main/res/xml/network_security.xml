@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTP en clair autorisé, car l'adresse IP de la TV sur le Wi-Fi n'est pas connue à l'avance.
+     Seules les requêtes vers TV Launcher (réseau local, port 8765) l'utilisent : Gemini passe en HTTPS. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

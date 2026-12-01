@@ -1,0 +1,51 @@
+name: Compiler les APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Compiler l'app TV et la télécommande
+        run: gradle :app:assembleRelease :remote:assembleRelease --stacktrace
+
+      - name: Préparer les fichiers
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk TVLauncher.apk
+          cp remote/build/outputs/apk/release/remote-release.apk Telecommande.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: |
+            TVLauncher.apk
+            Telecommande.apk
+
+      # Toujours la dernière version au même endroit :
+      # https://github.com/<compte>/<dépôt>/releases/latest/download/TVLauncher.apk
+      # https://github.com/<compte>/<dépôt>/releases/latest/download/Telecommande.apk
+      - name: Publier la release "latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest TVLauncher.apk Telecommande.apk \
+            --title "Dernière version (build ${{ github.run_number }})" \
+            --notes "Compilée automatiquement depuis ${{ github.sha }}"
