@@ -135,8 +135,8 @@ fun AiScreen(vm: RemoteViewModel) {
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (vm.apiKey.isBlank()) {
-            Note("Ajoute ta clé Google (Gemini) dans l'onglet Réglages pour activer l'IA.")
+        if (vm.apiKey.isBlank() && vm.tvAiConfigured == false) {
+            Note("L'IA n'est pas encore activée : ajoute la clé Google (Gemini) une fois dans l'onglet Réglages, elle sera enregistrée sur la TV pour tout le foyer.")
         }
 
         NowPlayingCard(vm.nowPlaying, vm.companionReachable)

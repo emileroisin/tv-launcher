@@ -70,18 +70,21 @@ Mise à jour : retélécharger l'APK, la nouvelle version remplace l'ancienne et
 
 Désinstallation : comme n'importe quelle app. Le launcher Google n'est jamais modifié.
 
-## Activer l'IA
+## Activer l'IA (IA du foyer)
 
-1. Créer une clé sur [Google AI Studio](https://aistudio.google.com) (« Get API key »).
-2. La coller dans Télécommande TV > Réglages. **Ne jamais la mettre dans le code** : le dépôt est public.
-3. Pour que l'IA sache ce qui passe et réponde sur la TV, autoriser une fois le compagnon depuis un PC avec ADB :
+La clé Gemini est enregistrée **sur la TV**, jamais dans le code ni dans les APK (ils sont publics : une clé dedans serait volée en quelques heures). Les téléphones, y compris ceux des invités, envoient leurs questions à la TV sur le Wi-Fi, et c'est la TV qui interroge Gemini avec la clé.
+
+1. Récupérer la clé sur [Google AI Studio](https://aistudio.google.com/apikey) (projet « TV Launcher »).
+2. Dans Télécommande TV > Réglages, la coller puis **Enregistrer** : elle part sur la TV. Le téléphone ne la garde pas, sauf si tu actives l'option.
+3. Les invités installent `Telecommande.apk`, associent la TV avec le code affiché, et l'onglet IA fonctionne directement.
+4. Le compagnon doit être autorisé une fois depuis un PC avec ADB (il sert aussi à savoir ce qui passe et à répondre sur la TV) :
 
 ```
 adb shell cmd notification allow_listener com.emile.tvlauncher/com.emile.tvlauncher.companion.NowPlayingService
 adb shell appops set com.emile.tvlauncher SYSTEM_ALERT_WINDOW allow
 ```
 
-Sans ces autorisations, l'IA fonctionne quand même (questions libres, recherche de films), mais ne connaît pas le film en cours.
+Sans l'autorisation d'accès aux notifications, le compagnon ne démarre pas : il faut alors garder la clé sur le téléphone (option dans les Réglages) pour utiliser l'IA.
 
 ## Ajouter des fonds d'écran (en attendant l'envoi depuis la télécommande)
 

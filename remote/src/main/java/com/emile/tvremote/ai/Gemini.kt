@@ -15,9 +15,12 @@ data class Turn(val role: String, val text: String)
 
 /**
  * Client minimal de l'API Gemini (generateContent), sans SDK.
- * La clé reste sur le téléphone : elle n'est jamais écrite dans le code ni envoyée ailleurs qu'à Google.
+ * Deux façons d'envoyer la requête :
+ * - avec la clé enregistrée sur ce téléphone (directement chez Google) ;
+ * - sinon via la TV (IA du foyer), qui ajoute elle-même la clé : le téléphone ne la connaît pas.
+ * La clé n'est jamais dans le code ni dans les APK.
  */
-class Gemini(private val apiKey: String, private val model: String) {
+class Gemini(private val apiKey: String, private val model: String, private val viaTv: TvCompanion? = null) {
 
     suspend fun generate(
         system: String,
@@ -25,7 +28,7 @@ class Gemini(private val apiKey: String, private val model: String) {
         imageJpegBase64: String? = null,
         useSearch: Boolean = false,
     ): String = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) throw GeminiException("Ajoute ta clé Google (Gemini) dans les réglages")
+        if (apiKey.isBlank() && viaTv == null) throw GeminiException("Ajoute ta clé Google (Gemini) dans les réglages")
         try {
             call(system, history, imageJpegBase64, useSearch)
         } catch (e: GeminiException) {
@@ -53,20 +56,13 @@ class Gemini(private val apiKey: String, private val model: String) {
             .put("contents", contents)
         if (useSearch) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
 
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/${model.trim()}:generateContent")
-        val connection = url.openConnection() as HttpURLConnection
         try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 60_000
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            connection.setRequestProperty("x-goog-api-key", apiKey.trim())
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-
-            val code = connection.responseCode
-            val text = (if (code in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val (code, text) = if (apiKey.isBlank() && viaTv != null) {
+                viaTv.generateBlocking(model.trim(), body)
+            } else {
+                direct(body)
+            }
+            if (code == 412) throw GeminiException("Aucune clé Gemini sur la TV : ajoute-la depuis Réglages (une seule fois)")
             if (code !in 200..299) {
                 val message = runCatching { JSONObject(text).getJSONObject("error").getString("message") }.getOrNull()
                 throw GeminiException(
@@ -96,7 +92,28 @@ class Gemini(private val apiKey: String, private val model: String) {
         } catch (e: GeminiException) {
             throw e
         } catch (e: Exception) {
-            throw GeminiException("Gemini injoignable : vérifie la connexion internet du téléphone")
+            throw GeminiException(
+                if (apiKey.isBlank()) "La TV ne répond pas : TV Launcher doit être installé et son compagnon actif"
+                else "Gemini injoignable : vérifie la connexion internet du téléphone"
+            )
+        }
+    }
+
+    private fun direct(body: JSONObject): Pair<Int, String> {
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/${model.trim()}:generateContent")
+        val connection = url.openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 60_000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.setRequestProperty("x-goog-api-key", apiKey.trim())
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val text = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            return code to text
         } finally {
             connection.disconnect()
         }

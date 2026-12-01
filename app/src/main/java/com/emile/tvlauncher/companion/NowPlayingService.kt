@@ -22,17 +22,20 @@ import java.util.concurrent.TimeUnit
  * - lire ce qui est en cours de lecture (titre, épisode, minute) dans Netflix, YouTube, Stremio…
  *   grâce aux sessions média que publient ces apps ;
  * - répondre à l'app téléphone sur le Wi-Fi (port 8765) : lecture en cours, pause, reprise,
- *   et affichage d'une réponse de l'IA par-dessus le film.
+ *   affichage d'une réponse de l'IA par-dessus le film, et relais vers Gemini avec la clé du foyer
+ *   (gardée sur la TV) pour que les invités puissent utiliser l'IA sans connaître la clé.
  */
 class NowPlayingService : NotificationListenerService() {
 
     private val main = Handler(Looper.getMainLooper())
     private var server: LocalServer? = null
     private var overlay: AnswerOverlay? = null
+    private var ai: AiProxy? = null
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         overlay = AnswerOverlay(this)
+        ai = AiProxy(this)
         server = LocalServer(::handle).also { it.start() }
     }
 
@@ -99,6 +102,11 @@ class NowPlayingService : NotificationListenerService() {
 
     private fun handle(method: String, path: String, body: JSONObject?): JSONObject = when {
         path == "/ping" -> JSONObject().put("ok", true).put("app", "TV Launcher")
+        // IA du foyer : la clé reste sur la TV, les téléphones passent par elle
+        path == "/ai/status" -> ai?.status() ?: JSONObject().put("configured", false)
+        path == "/ai/key" && method == "POST" -> ai?.configure(body) ?: JSONObject().put("ok", false)
+        path == "/ai/key" && method == "DELETE" -> ai?.clear(body) ?: JSONObject().put("ok", false)
+        path == "/ai/generate" && method == "POST" -> ai?.generate(body) ?: JSONObject().put("status", 503)
         path == "/now-playing" -> nowPlaying()
         path == "/pause" && method == "POST" -> {
             onMain { current()?.transportControls?.pause() }

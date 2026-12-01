@@ -19,6 +19,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,10 @@ fun SettingsScreen(vm: RemoteViewModel) {
     var onTv by remember { mutableStateOf(vm.showOnTv) }
     var showKey by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
+    var keepOnPhone by remember { mutableStateOf(vm.apiKey.isNotBlank()) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) { vm.refreshTvAi() }
 
     Column(
         Modifier
@@ -54,8 +59,13 @@ fun SettingsScreen(vm: RemoteViewModel) {
     ) {
         Text("Intelligence artificielle", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text(
-            "Crée une clé gratuite sur Google AI Studio (aistudio.google.com, « Get API key ») puis colle-la ici. " +
-                "Elle reste sur ce téléphone et n'est envoyée qu'à Google.",
+            when (vm.tvAiConfigured) {
+                true -> "IA du foyer activée : la clé est enregistrée sur la TV. Tous les téléphones associés à la TV, " +
+                    "y compris ceux de tes invités, peuvent utiliser l'IA sans connaître la clé."
+                false -> "IA du foyer pas encore activée. Colle ta clé Google (aistudio.google.com/apikey) une seule fois : " +
+                    "elle sera enregistrée sur la TV, et tes invités pourront utiliser l'IA sans la connaître."
+                null -> "Impossible de joindre la TV pour le moment."
+            },
             fontSize = 13.sp,
             color = Soft,
         )
@@ -92,13 +102,28 @@ fun SettingsScreen(vm: RemoteViewModel) {
                 saved = false
             })
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Garder aussi la clé sur ce téléphone", fontSize = 15.sp)
+                Text("Utile seulement hors de chez toi", fontSize = 12.sp, color = Soft)
+            }
+            Switch(checked = keepOnPhone, onCheckedChange = {
+                keepOnPhone = it
+                saved = false
+            })
+        }
         Button(
             onClick = {
-                vm.saveAiSettings(key, model, onTv)
-                saved = true
+                vm.saveAiSettings(vm.apiKey, model, onTv)
+                vm.saveKey(key, model, onTvToo = key.isNotBlank(), keepOnPhone = keepOnPhone) {
+                    message = it
+                    saved = true
+                    if (!keepOnPhone) key = ""
+                }
             },
             modifier = Modifier.fillMaxWidth().height(50.dp),
         ) { Text(if (saved) "Enregistré" else "Enregistrer") }
+        message?.let { Text(it, fontSize = 13.sp) }
 
         Spacer(Modifier.height(10.dp))
         Text("TV", fontSize = 22.sp, fontWeight = FontWeight.Bold)

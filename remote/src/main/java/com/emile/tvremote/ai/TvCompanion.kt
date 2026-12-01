@@ -66,4 +66,41 @@ class TvCompanion(private val host: String) {
     }
 
     suspend fun hideOnTv() = withContext(Dispatchers.IO) { request("DELETE", "/overlay") }
+
+    /* ---------- IA du foyer : la clé est gardée sur la TV ---------- */
+
+    /** true si une clé Gemini est enregistrée sur la TV, false sinon, null si la TV ne répond pas. */
+    suspend fun aiConfigured(): Boolean? = withContext(Dispatchers.IO) {
+        request("GET", "/ai/status")?.optBoolean("configured")
+    }
+
+    /** Enregistre la clé sur la TV ; renvoie null si c'est bon, sinon le message d'erreur. */
+    suspend fun saveKeyOnTv(key: String, model: String, previousKey: String): String? = withContext(Dispatchers.IO) {
+        val reply = request(
+            "POST", "/ai/key",
+            JSONObject().put("key", key).put("model", model).put("previousKey", previousKey),
+        ) ?: return@withContext "La TV ne répond pas (TV Launcher et son compagnon doivent être actifs)"
+        if (reply.optBoolean("ok")) null else reply.optString("error", "Refusé par la TV")
+    }
+
+    /** Envoie une requête Gemini via la TV. Renvoie (statut HTTP, corps de la réponse). */
+    fun generateBlocking(model: String, request: JSONObject): Pair<Int, String> {
+        val connection = URL("http://$host:8765/ai/generate").openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 3000
+            connection.readTimeout = 70_000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            val payload = JSONObject().put("model", model).put("request", request)
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val reply = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val status = reply.optInt("status", 503)
+            val body = reply.optString("body")
+            val error = reply.optString("error")
+            return status to (if (body.isBlank() && error.isNotBlank()) JSONObject().put("error", JSONObject().put("message", error)).toString() else body)
+        } finally {
+            connection.disconnect()
+        }
+    }
 }

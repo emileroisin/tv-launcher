@@ -194,6 +194,38 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         aiPrefs.edit().putString("key", apiKey).putString("model", model).putBoolean("showOnTv", showOnTv).apply()
     }
 
+    /** La TV a-t-elle une clé Gemini (IA du foyer) ? null tant qu'on ne sait pas. */
+    var tvAiConfigured by mutableStateOf<Boolean?>(null)
+        private set
+
+    fun refreshTvAi() {
+        val c = companion() ?: return
+        viewModelScope.launch { tvAiConfigured = c.aiConfigured() }
+    }
+
+    /**
+     * Enregistre la clé. onTv = true : sur la TV pour tout le foyer (le téléphone ne la garde pas).
+     * Renvoie le message à afficher via onDone.
+     */
+    fun saveKey(key: String, modelName: String, onTvToo: Boolean, keepOnPhone: Boolean, onDone: (String) -> Unit) {
+        val cleanKey = key.trim()
+        val cleanModel = modelName.trim().ifBlank { DEFAULT_MODEL }
+        viewModelScope.launch {
+            var message = ""
+            if (onTvToo && cleanKey.isNotBlank()) {
+                val error = companion()?.saveKeyOnTv(cleanKey, cleanModel, previousKey = apiKey.ifBlank { cleanKey })
+                    ?: "TV non associée"
+                message = if (error == null) "Clé enregistrée sur la TV : tout le foyer peut utiliser l'IA." else error
+                if (error == null) tvAiConfigured = true
+            }
+            // Champ vide = on ne touche pas à la clé déjà enregistrée sur le téléphone
+            val phoneKey = if (!keepOnPhone) "" else cleanKey.ifBlank { apiKey }
+            saveAiSettings(phoneKey, cleanModel, showOnTv)
+            if (message.isBlank()) message = if (keepOnPhone) "Clé enregistrée sur ce téléphone." else "Enregistré."
+            onDone(message)
+        }
+    }
+
     var nowPlaying by mutableStateOf<NowPlaying?>(null)
         private set
     var companionReachable by mutableStateOf<Boolean?>(null)
@@ -223,6 +255,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             val np = c.nowPlaying()
             companionReachable = np != null
             if (np != null) nowPlaying = np.takeIf { it.title.isNotBlank() }
+            if (tvAiConfigured == null) tvAiConfigured = c.aiConfigured()
         }
     }
 
@@ -276,7 +309,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         lastAnswer = ""
         viewModelScope.launch {
             try {
-                val gemini = Gemini(apiKey, model)
+                val gemini = Gemini(apiKey, model, companion())
                 val film = filmContext
                 if (imageBase64 == null && findPattern.containsMatchIn(text)) {
                     val raw = gemini.generate(Prompts.FIND, listOf(Turn("user", text)), useSearch = true)

@@ -49,7 +49,7 @@ class LocalServer(private val handler: (method: String, path: String, body: JSON
     private fun serve(client: Socket) {
         client.use { s ->
             runCatching {
-                s.soTimeout = 5000
+                s.soTimeout = 15000
                 // Seulement le réseau local
                 val remote = s.inetAddress
                 if (!(remote.isSiteLocalAddress || remote.isLoopbackAddress || remote.isLinkLocalAddress)) return
@@ -69,7 +69,7 @@ class LocalServer(private val handler: (method: String, path: String, body: JSON
                         contentLength = line.substringAfter(':').trim().toIntOrNull() ?: 0
                     }
                 }
-                val body = if (contentLength in 1..65536) {
+                val body = if (contentLength in 1..(4 * 1024 * 1024)) {
                     // Content-Length compte des octets : on lit jusqu'à les avoir tous (accents compris)
                     val text = StringBuilder()
                     val chunk = CharArray(1024)
