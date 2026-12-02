@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -228,11 +229,16 @@ private fun Note(text: String) {
     ) { Text(text, fontSize = 14.sp) }
 }
 
+// Hauteur de la carte quand l'image du film est en fond, plafonnée pour ne pas manger l'écran
+private val ArtCardHeight = 132.dp
+private val ArtCardMaxHeight = 150.dp
+
 @Composable
 private fun NowPlayingCard(np: NowPlaying?, reachable: Boolean?, art: ImageBitmap?) {
     Box(
         Modifier
             .fillMaxWidth()
+            .heightIn(max = ArtCardMaxHeight)
             .clip(RoundedCornerShape(14.dp))
             .background(Card)
             .border(1.dp, CardLine, RoundedCornerShape(14.dp))
@@ -266,7 +272,7 @@ private fun NowPlayingText(np: NowPlaying?, reachable: Boolean?, tall: Boolean) 
     Column(
         Modifier
             .fillMaxWidth()
-            .then(if (tall) Modifier.height(170.dp) else Modifier)
+            .then(if (tall) Modifier.height(ArtCardHeight) else Modifier)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp, if (tall) Alignment.Bottom else Alignment.Top),
     ) {
