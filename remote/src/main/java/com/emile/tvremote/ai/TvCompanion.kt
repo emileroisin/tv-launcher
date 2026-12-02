@@ -1,5 +1,8 @@
 package com.emile.tvremote.ai
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -15,6 +18,8 @@ data class NowPlaying(
     val positionMs: Long,
     val durationMs: Long,
     val paused: Boolean,
+    /** Change quand le programme change : sert à savoir quand recharger l'image. */
+    val artKey: String = "",
 )
 
 /** Client de la petite API locale de TV Launcher (port 8765, Wi-Fi uniquement). */
@@ -51,7 +56,32 @@ class TvCompanion(private val host: String) {
             positionMs = json.optLong("positionMs"),
             durationMs = json.optLong("durationMs"),
             paused = json.optBoolean("paused"),
+            artKey = json.optString("artKey"),
         )
+    }
+
+    /** Image du programme en cours (affiche ou vignette), ou null si l'app n'en publie pas. */
+    suspend fun artwork(): Bitmap? = withContext(Dispatchers.IO) {
+        val json = request("GET", "/now-playing/art") ?: return@withContext null
+        val b64 = json.optString("image")
+        if (b64.isNotBlank()) {
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            return@withContext BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
+        val url = json.optString("url")
+        if (url.startsWith("https://") || url.startsWith("http://")) {
+            return@withContext runCatching {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = 4000
+                connection.readTimeout = 8000
+                try {
+                    connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrNull()
+        }
+        null
     }
 
     suspend fun pause(): Boolean = withContext(Dispatchers.IO) { request("POST", "/pause", JSONObject())?.optBoolean("ok") == true }
@@ -75,10 +105,10 @@ class TvCompanion(private val host: String) {
     }
 
     /** Enregistre la clé sur la TV ; renvoie null si c'est bon, sinon le message d'erreur. */
-    suspend fun saveKeyOnTv(key: String, model: String, previousKey: String): String? = withContext(Dispatchers.IO) {
+    suspend fun saveKeyOnTv(key: String, model: String, previousKey: String, backupKey: String = ""): String? = withContext(Dispatchers.IO) {
         val reply = request(
             "POST", "/ai/key",
-            JSONObject().put("key", key).put("model", model).put("previousKey", previousKey),
+            JSONObject().put("key", key).put("model", model).put("previousKey", previousKey).put("backupKey", backupKey),
         ) ?: return@withContext "La TV ne répond pas (TV Launcher et son compagnon doivent être actifs)"
         if (reply.optBoolean("ok")) null else reply.optString("error", "Refusé par la TV")
     }

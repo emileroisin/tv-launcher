@@ -15,10 +15,13 @@ class AiProxy(context: Context) {
     private val prefs = context.getSharedPreferences("ai", Context.MODE_PRIVATE)
 
     private val key: String get() = prefs.getString("key", "").orEmpty()
+    /** Clé de secours (projet relié à la facturation), utilisée seulement quand le quota gratuit est épuisé. */
+    private val backupKey: String get() = prefs.getString("backupKey", "").orEmpty()
     private val model: String get() = prefs.getString("model", "").orEmpty().ifBlank { DEFAULT_MODEL }
 
     fun status(): JSONObject = JSONObject()
         .put("configured", key.isNotBlank())
+        .put("backup", backupKey.isNotBlank())
         .put("model", model)
 
     /** Enregistre la clé sur la TV. Remplacer une clé existante demande de connaître l'ancienne. */
@@ -30,7 +33,12 @@ class AiProxy(context: Context) {
         if (key.isNotBlank() && key != newKey && previous != key) {
             return JSONObject().put("ok", false).put("error", "Une clé est déjà enregistrée sur la TV")
         }
-        prefs.edit().putString("key", newKey).putString("model", newModel.ifBlank { DEFAULT_MODEL }).apply()
+        val newBackup = body?.optString("backupKey").orEmpty().trim()
+        prefs.edit()
+            .putString("key", newKey)
+            .putString("model", newModel.ifBlank { DEFAULT_MODEL })
+            .apply { if (newBackup.isNotEmpty()) putString("backupKey", newBackup) }
+            .apply()
         return JSONObject().put("ok", true)
     }
 
@@ -38,7 +46,7 @@ class AiProxy(context: Context) {
         if (key.isNotBlank() && body?.optString("previousKey").orEmpty().trim() != key) {
             return JSONObject().put("ok", false).put("error", "Il faut la clé actuelle pour l'effacer")
         }
-        prefs.edit().remove("key").apply()
+        prefs.edit().remove("key").remove("backupKey").apply()
         return JSONObject().put("ok", true)
     }
 
@@ -57,6 +65,15 @@ class AiProxy(context: Context) {
             return JSONObject().put("status", 400).put("body", "").put("error", "Nom de modèle invalide")
         }
 
+        // D'abord la clé gratuite ; si son quota est épuisé (429), la clé de secours payante
+        val first = send(key, wantedModel, request)
+        if (first.optInt("status") == 429 && backupKey.isNotBlank()) {
+            return send(backupKey, wantedModel, request).put("usedBackup", true)
+        }
+        return first
+    }
+
+    private fun send(apiKey: String, wantedModel: String, request: JSONObject): JSONObject {
         val connection = URL("https://generativelanguage.googleapis.com/v1beta/models/$wantedModel:generateContent")
             .openConnection() as HttpURLConnection
         return try {
@@ -65,7 +82,7 @@ class AiProxy(context: Context) {
             connection.readTimeout = 60_000
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            connection.setRequestProperty("x-goog-api-key", key)
+            connection.setRequestProperty("x-goog-api-key", apiKey)
             connection.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)

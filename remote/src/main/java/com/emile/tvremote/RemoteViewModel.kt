@@ -5,6 +5,8 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.emile.tvremote.ai.TvCompanion
@@ -207,13 +209,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
      * Enregistre la clé. onTv = true : sur la TV pour tout le foyer (le téléphone ne la garde pas).
      * Renvoie le message à afficher via onDone.
      */
-    fun saveKey(key: String, modelName: String, onTvToo: Boolean, keepOnPhone: Boolean, onDone: (String) -> Unit) {
+    fun saveKey(key: String, modelName: String, onTvToo: Boolean, keepOnPhone: Boolean, backupKey: String = "", onDone: (String) -> Unit) {
         val cleanKey = key.trim()
         val cleanModel = modelName.trim().ifBlank { DEFAULT_MODEL }
         viewModelScope.launch {
             var message = ""
             if (onTvToo && cleanKey.isNotBlank()) {
-                val error = companion()?.saveKeyOnTv(cleanKey, cleanModel, previousKey = apiKey.ifBlank { cleanKey })
+                val error = companion()?.saveKeyOnTv(cleanKey, cleanModel, previousKey = apiKey.ifBlank { cleanKey }, backupKey = backupKey.trim())
                     ?: "TV non associée"
                 message = if (error == null) "Clé enregistrée sur la TV : tout le foyer peut utiliser l'IA." else error
                 if (error == null) tvAiConfigured = true
@@ -228,6 +230,17 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     var nowPlaying by mutableStateOf<NowPlaying?>(null)
         private set
+    /** Image du film en cours, en fond de la carte « En cours sur la TV ». */
+    var nowPlayingArt by mutableStateOf<ImageBitmap?>(null)
+        private set
+    private var artKey = ""
+
+    private suspend fun refreshArt(c: TvCompanion, np: NowPlaying?) {
+        val key = np?.artKey.orEmpty()
+        if (key == artKey) return
+        artKey = key
+        nowPlayingArt = if (np == null) null else c.artwork()?.asImageBitmap()
+    }
     var companionReachable by mutableStateOf<Boolean?>(null)
         private set
     var aiBusy by mutableStateOf(false)
@@ -255,6 +268,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             val np = c.nowPlaying()
             companionReachable = np != null
             if (np != null) nowPlaying = np.takeIf { it.title.isNotBlank() }
+            if (np != null) refreshArt(c, nowPlaying)
             if (tvAiConfigured == null) tvAiConfigured = c.aiConfigured()
         }
     }

@@ -2,6 +2,9 @@ package com.emile.tvlauncher.companion
 
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.util.Base64
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -11,6 +14,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -98,6 +102,46 @@ class NowPlayingService : NotificationListenerService() {
             .put("album", album ?: "")
             .put("positionMs", position.coerceAtLeast(0))
             .put("durationMs", duration.coerceAtLeast(0))
+            .put("artKey", "${controller.packageName}|${title.orEmpty()}|${subtitle.orEmpty()}")
+    }
+
+    /**
+     * Image du programme en cours (affiche, vignette) telle que l'app la publie.
+     * Renvoie {"image": JPEG en base64} ou {"url": "https://..."} si l'app ne donne qu'une adresse.
+     */
+    private fun artwork(): JSONObject {
+        val meta = current()?.metadata ?: return JSONObject()
+        val bitmap = listOf(
+            MediaMetadata.METADATA_KEY_ART,
+            MediaMetadata.METADATA_KEY_ALBUM_ART,
+            MediaMetadata.METADATA_KEY_DISPLAY_ICON,
+        ).firstNotNullOfOrNull { runCatching { meta.getBitmap(it) }.getOrNull() }
+        if (bitmap != null) return JSONObject().put("image", encode(bitmap))
+
+        val uri = listOf(
+            MediaMetadata.METADATA_KEY_ART_URI,
+            MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
+            MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
+        ).firstNotNullOfOrNull { meta.getString(it)?.takeIf { s -> s.isNotBlank() } } ?: return JSONObject()
+
+        if (uri.startsWith("http://") || uri.startsWith("https://")) return JSONObject().put("url", uri)
+        // Adresse interne à la TV (content://) : on essaie de la lire nous-mêmes
+        val local = runCatching {
+            contentResolver.openInputStream(Uri.parse(uri))?.use { android.graphics.BitmapFactory.decodeStream(it) }
+        }.getOrNull()
+        return if (local != null) JSONObject().put("image", encode(local)) else JSONObject()
+    }
+
+    private fun encode(bitmap: Bitmap): String {
+        val scale = minOf(1f, 720f / maxOf(bitmap.width, bitmap.height).coerceAtLeast(1))
+        val small = if (scale < 1f) {
+            Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+        } else {
+            bitmap
+        }
+        val out = ByteArrayOutputStream()
+        small.compress(Bitmap.CompressFormat.JPEG, 80, out)
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
     private fun handle(method: String, path: String, body: JSONObject?): JSONObject = when {
@@ -108,6 +152,7 @@ class NowPlayingService : NotificationListenerService() {
         path == "/ai/key" && method == "DELETE" -> ai?.clear(body) ?: JSONObject().put("ok", false)
         path == "/ai/generate" && method == "POST" -> ai?.generate(body) ?: JSONObject().put("status", 503)
         path == "/now-playing" -> nowPlaying()
+        path == "/now-playing/art" -> runCatching { artwork() }.getOrElse { JSONObject() }
         path == "/pause" && method == "POST" -> {
             onMain { current()?.transportControls?.pause() }
             JSONObject().put("ok", true)

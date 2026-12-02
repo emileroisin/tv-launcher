@@ -46,7 +46,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -139,7 +143,7 @@ fun AiScreen(vm: RemoteViewModel) {
             Note("L'IA n'est pas encore activée : ajoute la clé Google (Gemini) une fois dans l'onglet Réglages, elle sera enregistrée sur la TV pour tout le foyer.")
         }
 
-        NowPlayingCard(vm.nowPlaying, vm.companionReachable)
+        NowPlayingCard(vm.nowPlaying, vm.companionReachable, vm.nowPlayingArt)
 
         Button(
             onClick = {
@@ -225,15 +229,46 @@ private fun Note(text: String) {
 }
 
 @Composable
-private fun NowPlayingCard(np: NowPlaying?, reachable: Boolean?) {
-    Column(
+private fun NowPlayingCard(np: NowPlaying?, reachable: Boolean?, art: ImageBitmap?) {
+    Box(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(Card)
             .border(1.dp, CardLine, RoundedCornerShape(14.dp))
+    ) {
+        // L'image du film en fond, sous un voile sombre pour que le texte reste lisible
+        if (art != null && np != null) {
+            Image(
+                bitmap = art,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to Color.Black.copy(alpha = 0.88f),
+                            0.65f to Color.Black.copy(alpha = 0.6f),
+                            1f to Color.Black.copy(alpha = 0.35f),
+                        )
+                    )
+            )
+        }
+        NowPlayingText(np, reachable, tall = art != null && np != null)
+    }
+}
+
+@Composable
+private fun NowPlayingText(np: NowPlaying?, reachable: Boolean?, tall: Boolean) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(if (tall) Modifier.height(170.dp) else Modifier)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp, if (tall) Alignment.Bottom else Alignment.Top),
     ) {
         Text("En cours sur la TV", fontSize = 12.sp, color = Soft)
         when {

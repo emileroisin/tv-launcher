@@ -46,6 +46,7 @@ fun SettingsScreen(vm: RemoteViewModel) {
     var showKey by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     var keepOnPhone by remember { mutableStateOf(vm.apiKey.isNotBlank()) }
+    var backup by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) { vm.refreshTvAi() }
@@ -82,6 +83,18 @@ fun SettingsScreen(vm: RemoteViewModel) {
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
+            value = backup,
+            onValueChange = {
+                backup = it
+                saved = false
+            },
+            label = { Text("Clé de secours payante (facultatif)") },
+            supportingText = { Text("Utilisée seulement quand le quota gratuit de la première clé est épuisé.") },
+            singleLine = true,
+            visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
             value = model,
             onValueChange = {
                 model = it
@@ -115,9 +128,10 @@ fun SettingsScreen(vm: RemoteViewModel) {
         Button(
             onClick = {
                 vm.saveAiSettings(vm.apiKey, model, onTv)
-                vm.saveKey(key, model, onTvToo = key.isNotBlank(), keepOnPhone = keepOnPhone) {
+                vm.saveKey(key, model, onTvToo = key.isNotBlank(), keepOnPhone = keepOnPhone, backupKey = backup) {
                     message = it
                     saved = true
+                    backup = ""
                     if (!keepOnPhone) key = ""
                 }
             },
